@@ -1,10 +1,10 @@
-import { Fixture, Match } from '../engine/types';
+import { Fixture, LiveMatch, Match } from '../engine/types';
 
 // Simulated league so the app works before you add an API token. Names are fictional; results are random.
 const NAMES = ['Northgate', 'Redfield', 'Harbor Town', 'Stonebridge', 'Eastvale', 'Lakeside', 'Ironworks', 'Westmoor', 'Crown City', 'Valley Rovers',
   'Highcliff', 'Marlow', 'Oakham', 'Dunmere', 'Kingsford', 'Ashby', 'Pinehurst', 'Silverton', 'Brookvale', 'Fairhaven'];
 
-export function demoData(now = new Date()): { matches: Match[]; fixtures: Fixture[] } {
+export function demoData(now = new Date()): { matches: Match[]; fixtures: Fixture[]; live: LiveMatch[] } {
   let seed = 424242;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
   const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
@@ -24,5 +24,9 @@ export function demoData(now = new Date()): { matches: Match[]; fixtures: Fixtur
   pairs.slice(220, 232).forEach(([h, a], i) => {
     fixtures.push({ id: `f${i}`, date: new Date(now.getTime() + (1 + Math.floor(i / 4)) * DAY).toISOString(), home: h, away: a });
   });
-  return { matches, fixtures };
+  const live: LiveMatch[] = [
+    { id: 'L1', date: new Date(now.getTime() - 63 * 60000).toISOString(), home: pairs[232][0], away: pairs[232][1], hg: 1, ag: 0, minute: 63, status: 'IN_PLAY' },
+    { id: 'L2', date: new Date(now.getTime() - 24 * 60000).toISOString(), home: pairs[233][0], away: pairs[233][1], hg: 0, ag: 0, minute: 24, status: 'IN_PLAY' },
+  ];
+  return { matches, fixtures, live };
 }

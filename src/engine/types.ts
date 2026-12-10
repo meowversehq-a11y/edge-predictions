@@ -93,3 +93,23 @@ export type Prediction = {
   awayProfile: TeamProfile;
   h2h: { played: number; homeWins: number; draws: number; awayWins: number; avgGoals: number };
 };
+
+export type LiveMatch = {
+  id: string;
+  date: string;
+  home: string;
+  away: string;
+  hg: number;
+  ag: number;
+  minute: number; // approximate if the API does not give it
+  status: 'IN_PLAY' | 'PAUSED';
+};
+
+export type LivePrediction = {
+  p1: number;
+  pX: number;
+  p2: number;
+  bttsYes: number;
+  over: Record<string, number>;
+  mostLikelyFinal: string;
+};

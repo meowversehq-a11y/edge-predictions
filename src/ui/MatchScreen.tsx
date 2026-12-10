@@ -1,107 +1,98 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { predict, valueEdge } from '../engine/predict';
-import { Adjustments, League, Risk } from '../engine/types';
-import { Bar, Card, H, PickCard, TeamCard, s } from './parts';
-import { C, pct, riskColor, riskLabel } from './theme';
+import { Adjustments, League } from '../engine/types';
+import { Accordion, Card, KV, Label, PickCard, ProbBar, T, TeamBlock, tierRisk } from './parts';
+import { pct, riskColor, riskLabel, useTheme } from './theme';
 
 export default function MatchScreen({ league, home, away, date, onBack }: { league: League; home: string; away: string; date: string; onBack: () => void }) {
+  const t = useTheme();
   const [adj, setAdj] = useState<Adjustments>({});
   const [odds, setOdds] = useState({ h: '', d: '', a: '' });
   const p = useMemo(() => predict(league, home, away, adj), [league, home, away, adj]);
   const toggle = (k: keyof Adjustments) => setAdj((a) => ({ ...a, [k]: !a[k] }));
-  const tiers: Risk[] = ['LOW', 'MEDIUM', 'HIGH'];
   const edge = (v: string, prob: number) => { const o = parseFloat(v); return o > 1 ? valueEdge(prob, o) : null; };
 
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
-      <Pressable onPress={onBack}><Text style={{ color: C.accent, fontWeight: '700', marginBottom: 10 }}>‹ Back</Text></Pressable>
-      <Text style={{ color: C.text, fontSize: 22, fontWeight: '800' }}>{home} vs {away}</Text>
-      <Text style={s.dim}>{new Date(date).toLocaleString()}  ·  data confidence: {p.confidenceLabel} ({p.confidence}%)</Text>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
+      <Pressable onPress={onBack} hitSlop={12}><Text style={{ color: t.accent, fontSize: 16, fontWeight: '700', marginBottom: 12 }}>‹ Back</Text></Pressable>
+      <Text style={[T.title, { color: t.text, fontSize: 24 }]}>{home}</Text>
+      <Text style={{ color: t.dim, fontSize: 15, marginVertical: 2 }}>vs</Text>
+      <Text style={[T.title, { color: t.text, fontSize: 24 }]}>{away}</Text>
+      <Text style={{ color: t.dim, marginTop: 6, marginBottom: 16 }}>
+        {new Date(date).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}  ·  Data confidence {p.confidenceLabel}
+      </Text>
 
-      <Card style={{ marginTop: 12 }}>
-        <H>Result probabilities</H>
-        <Bar parts={[{ p: p.p1, color: C.blue, label: home }, { p: p.pX, color: C.dim, label: 'Draw' }, { p: p.p2, color: C.accent, label: away }]} />
-        <View style={[s.row, { justifyContent: 'space-around', marginTop: 10 }]}>
-          <View style={{ alignItems: 'center' }}><Text style={s.big}>{p.homeXg}</Text><Text style={s.dim}>{home} xG</Text></View>
-          <View style={{ alignItems: 'center' }}><Text style={s.big}>{p.totalXg}</Text><Text style={s.dim}>total goals</Text></View>
-          <View style={{ alignItems: 'center' }}><Text style={s.big}>{p.awayXg}</Text><Text style={s.dim}>{away} xG</Text></View>
-        </View>
-        <Text style={[s.dim, { marginTop: 10 }]}>Most likely score {p.mostLikely}  ·  BTTS yes {pct(p.bttsYes)} / no {pct(1 - p.bttsYes)}</Text>
+      <Card>
+        <Label>Who wins</Label>
+        <ProbBar p1={p.p1} pX={p.pX} p2={p.p2} home={home} away={away} />
       </Card>
 
-      <H>Recommended picks</H>
+      <Card>
+        <Label>Goals</Label>
+        <KV k="Expected goals" v={`${p.homeXg} – ${p.awayXg}`} bold />
+        <KV k="Likeliest score" v={p.mostLikely} />
+        <KV k="Both teams to score" v={`${pct(p.bttsYes)} yes`} />
+        <KV k="Over 2.5 goals" v={pct(p.over['2.5'])} />
+      </Card>
+
       <PickCard title="Safest" pick={p.safest} />
       <PickCard title="Balanced" pick={p.balanced} />
       <PickCard title="Bold" pick={p.bold} />
 
-      <Card>
-        <H>Goals markets</H>
-        {['0.5', '1.5', '2.5', '3.5', '4.5'].map((l) => (
-          <View key={l} style={[s.row, { justifyContent: 'space-between', paddingVertical: 4 }]}>
-            <Text style={{ color: C.text }}>Over {l}</Text>
-            <Text style={{ color: C.text, fontWeight: '700' }}>{pct(p.over[l])}  <Text style={s.dim}>(under {pct(1 - p.over[l])})</Text></Text>
-          </View>
-        ))}
-        <Text style={[s.dim, { marginTop: 8 }]}>Likeliest scorelines: {p.topScores.map((t) => `${t.score} (${pct(t.prob)})`).join('  ·  ')}</Text>
-      </Card>
+      <Accordion title="More goal markets">
+        {['0.5', '1.5', '2.5', '3.5', '4.5'].map((l) => <KV key={l} k={`Over ${l}  ·  Under ${l}`} v={`${pct(p.over[l])}  /  ${pct(1 - p.over[l])}`} />)}
+        <Text style={{ color: t.dim, marginTop: 8 }}>Likeliest scorelines: {p.topScores.map((x) => `${x.score} (${pct(x.prob)})`).join('  ·  ')}</Text>
+      </Accordion>
 
-      <Card>
-        <H>Team news adjustments</H>
-        <Text style={[s.dim, { marginBottom: 6 }]}>Switch on if a key player is confirmed out. The model trims that side by about 10%.</Text>
-        {([['homeAttackerOut', `${home}: key attacker out`], ['homeDefenderOut', `${home}: key defender out`], ['awayAttackerOut', `${away}: key attacker out`], ['awayDefenderOut', `${away}: key defender out`]] as [keyof Adjustments, string][]).map(([k, label]) => (
-          <View key={k} style={[s.row, { justifyContent: 'space-between' }]}>
-            <Text style={{ color: C.text }}>{label}</Text>
-            <Switch value={!!adj[k]} onValueChange={() => toggle(k)} trackColor={{ true: C.accent }} />
-          </View>
-        ))}
-      </Card>
+      <Accordion title="Team form and scouting">
+        <TeamBlock p={p.homeProfile} />
+        <TeamBlock p={p.awayProfile} />
+        <Text style={{ color: t.dim }}>
+          {p.h2h.played ? `Head to head: ${p.h2h.played} meetings · ${home} ${p.h2h.homeWins}W, ${p.h2h.draws}D, ${away} ${p.h2h.awayWins}W` : 'No earlier meetings in the loaded data.'}
+        </Text>
+      </Accordion>
 
-      <Card>
-        <H>Compare with bookmaker odds</H>
-        <Text style={[s.dim, { marginBottom: 6 }]}>Enter the odds you see. A positive value means the model thinks the price is too generous.</Text>
-        {([['h', home, p.p1], ['d', 'Draw', p.pX], ['a', away, p.p2]] as ['h' | 'd' | 'a', string, number][]).map(([k, label, prob]) => {
-          const e = edge(odds[k], prob);
+      <Accordion title="All markets by risk">
+        {tierRisk.map((r) => {
+          const list = p.picks.filter((x) => x.risk === r).slice(0, 8);
+          if (!list.length) return null;
           return (
-            <View key={k} style={[s.row, { justifyContent: 'space-between', marginBottom: 6 }]}>
-              <Text style={{ color: C.text, flex: 1 }}>{label}  <Text style={s.dim}>fair {(1 / prob).toFixed(2)}</Text></Text>
-              <TextInput value={odds[k]} onChangeText={(t) => setOdds((o) => ({ ...o, [k]: t }))} keyboardType="decimal-pad" placeholder="odds" placeholderTextColor={C.dim}
-                style={{ width: 70, color: C.text, borderWidth: 1, borderColor: C.line, borderRadius: 8, padding: 6, textAlign: 'center' }} />
-              <Text style={{ width: 70, textAlign: 'right', fontWeight: '700', color: e == null ? C.dim : e > 0 ? C.low : C.high }}>{e == null ? '' : `${e > 0 ? '+' : ''}${e}%`}</Text>
+            <View key={r} style={{ marginBottom: 10 }}>
+              <Text style={{ color: riskColor(t, r), fontWeight: '800', marginBottom: 2 }}>{riskLabel(r)}</Text>
+              {list.map((x, i) => <KV key={i} k={`${x.selection} · ${x.market}`} v={`${pct(x.prob)}  @${x.fairOdds.toFixed(2)}`} />)}
             </View>
           );
         })}
-      </Card>
+      </Accordion>
 
-      <H>All markets by risk</H>
-      {tiers.map((t) => {
-        const list = p.picks.filter((x) => x.risk === t).slice(0, 8);
-        if (!list.length) return null;
-        return (
-          <Card key={t}>
-            <Text style={{ color: riskColor(t), fontWeight: '800', marginBottom: 6 }}>{riskLabel(t).toUpperCase()}</Text>
-            {list.map((x, i) => (
-              <View key={i} style={[s.row, { justifyContent: 'space-between', paddingVertical: 4 }]}>
-                <Text style={{ color: C.text, flex: 1 }}>{x.selection} <Text style={s.dim}>· {x.market}</Text></Text>
-                <Text style={{ color: C.text, fontWeight: '700' }}>{pct(x.prob)}  <Text style={s.dim}>@{x.fairOdds.toFixed(2)}</Text></Text>
-              </View>
-            ))}
-          </Card>
-        );
-      })}
+      <Accordion title="Team news">
+        <Text style={{ color: t.dim, marginBottom: 6 }}>Switch on if a key player is confirmed out. The prediction updates straight away.</Text>
+        {([['homeAttackerOut', `${home}: key attacker out`], ['homeDefenderOut', `${home}: key defender out`], ['awayAttackerOut', `${away}: key attacker out`], ['awayDefenderOut', `${away}: key defender out`]] as [keyof Adjustments, string][]).map(([k, label]) => (
+          <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 }}>
+            <Text style={{ color: t.text, flex: 1 }}>{label}</Text>
+            <Switch value={!!adj[k]} onValueChange={() => toggle(k)} trackColor={{ true: t.accent, false: t.line }} />
+          </View>
+        ))}
+      </Accordion>
 
-      <H>Scouting report</H>
-      <TeamCard p={p.homeProfile} />
-      <TeamCard p={p.awayProfile} />
-      <Card>
-        <H>Head to head (this season's data)</H>
-        {p.h2h.played ? (
-          <Text style={{ color: C.text }}>{p.h2h.played} meetings: {home} {p.h2h.homeWins}W, {p.h2h.draws}D, {away} {p.h2h.awayWins}W  ·  {p.h2h.avgGoals} goals/game</Text>
-        ) : <Text style={s.dim}>No meetings in the loaded data.</Text>}
-      </Card>
+      <Accordion title="Compare with bookmaker odds">
+        <Text style={{ color: t.dim, marginBottom: 8 }}>Type the odds you see. Green means the price is better than the model's fair price.</Text>
+        {([['h', home, p.p1], ['d', 'Draw', p.pX], ['a', away, p.p2]] as ['h' | 'd' | 'a', string, number][]).map(([k, label, prob]) => {
+          const e = edge(odds[k], prob);
+          return (
+            <View key={k} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+              <Text style={{ color: t.text, flex: 1 }} numberOfLines={1}>{label} <Text style={{ color: t.dim }}>fair {(1 / prob).toFixed(2)}</Text></Text>
+              <TextInput value={odds[k]} onChangeText={(v) => setOdds((o) => ({ ...o, [k]: v }))} keyboardType="decimal-pad" placeholder="odds" placeholderTextColor={t.dim}
+                style={{ width: 72, color: t.text, backgroundColor: t.soft, borderRadius: 8, padding: 8, textAlign: 'center' }} />
+              <Text style={{ width: 66, textAlign: 'right', fontWeight: '700', color: e == null ? t.dim : e > 0 ? t.low : t.high }}>{e == null ? '' : `${e > 0 ? '+' : ''}${e}%`}</Text>
+            </View>
+          );
+        })}
+      </Accordion>
 
-      <Text style={[s.dim, { textAlign: 'center', marginTop: 8 }]}>
-        Probabilities are statistical estimates, not guarantees. For information and entertainment only. Never stake money you cannot afford to lose.
+      <Text style={{ color: t.dim, textAlign: 'center', fontSize: 12, marginTop: 8 }}>
+        Estimates, not guarantees. For information and entertainment only.
       </Text>
     </ScrollView>
   );
