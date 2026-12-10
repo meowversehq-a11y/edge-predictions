@@ -13,6 +13,12 @@ export type Fixture = {
   home: string;
   away: string;
   matchday?: number;
+  leagueKey?: string; // which fitted league model this fixture belongs to
+  league?: string;
+  country?: string;
+  leagueLogo?: string;
+  homeLogo?: string;
+  awayLogo?: string;
 };
 
 export type TeamRating = {
@@ -85,6 +91,7 @@ export type Prediction = {
   mostLikely: string;
   confidence: number; // 0..100 how much data backs this
   confidenceLabel: 'Low' | 'Medium' | 'High';
+  enoughData: boolean; // false when either team has too few matches to predict responsibly
   picks: Pick[];
   safest: Pick | null;
   balanced: Pick | null;
@@ -103,6 +110,8 @@ export type LiveMatch = {
   ag: number;
   minute: number; // approximate if the API does not give it
   status: 'IN_PLAY' | 'PAUSED';
+  leagueKey?: string;
+  league?: string;
 };
 
 export type LivePrediction = {

@@ -1,8 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-export type Settings = { token: string; comp: string };
+// afKey is the user's own API-Football key. It is typed in Settings and stored on the phone only, never in the source code.
+export type Settings = { token: string; comp: string; afKey: string; budget: number };
 const KEY = 'edge:settings:v1';
+const DEFAULTS: Settings = { token: '', comp: 'PL', afKey: '', budget: 12 };
 export async function loadSettings(): Promise<Settings> {
-  try { const r = await AsyncStorage.getItem(KEY); if (r) return { token: '', comp: 'PL', ...JSON.parse(r) }; } catch {}
-  return { token: '', comp: 'PL' };
+  try { const r = await AsyncStorage.getItem(KEY); if (r) return { ...DEFAULTS, ...JSON.parse(r) }; } catch {}
+  return DEFAULTS;
 }
 export const saveSettings = (s: Settings) => AsyncStorage.setItem(KEY, JSON.stringify(s));

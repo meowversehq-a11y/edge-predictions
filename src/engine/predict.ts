@@ -1,4 +1,5 @@
 import { expectedGoals, scoreMatrix } from './model';
+import { classify, RISK_CONFIG } from './risk';
 import { Adjustments, League, Match, Pick, Prediction, Risk, TeamProfile } from './types';
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -124,7 +125,7 @@ export function predict(league: League, home: string, away: string, adj: Adjustm
 
   const cand: Pick[] = [];
   const add = (market: string, selection: string, prob: number) =>
-    cand.push({ market, selection, prob, fairOdds: fairOdds(prob), risk: riskOf(prob) });
+    cand.push({ market, selection, prob, fairOdds: fairOdds(prob), risk: classify(market, prob, confidence) });
   add('Match result', `${home} win`, p1);
   add('Match result', 'Draw', pX);
   add('Match result', `${away} win`, p2);
@@ -146,9 +147,10 @@ export function predict(league: League, home: string, away: string, adj: Adjustm
   // Only keep picks that pay something: a 97% pick at odds 1.03 is not a prediction.
   const useful = cand.filter((c) => c.prob >= 0.12 && c.fairOdds >= 1.15);
   const sorted = [...useful].sort((a, b) => b.prob - a.prob);
-  const safest = sorted.find((c) => c.prob >= 0.7 && c.prob <= 0.85) ?? sorted.find((c) => c.prob < 0.85) ?? null;
-  const balanced = sorted.find((c) => c.prob >= 0.5 && c.prob < 0.7 && c !== safest) ?? null;
-  const bold = sorted.find((c) => c.prob < 0.5 && c.prob >= 0.15 && c.market !== 'Correct score') ?? null;
+  // Labels follow the transparent risk rules in risk.ts, so "Safest" can never be a high-risk pick.
+  const safest = sorted.find((c) => c.risk === 'LOW' && c.prob < 0.85) ?? null;
+  const balanced = sorted.find((c) => c.risk === 'MEDIUM') ?? null;
+  const bold = sorted.find((c) => c.risk === 'HIGH' && c.prob >= 0.15 && c.market !== 'Correct score') ?? null;
 
   return {
     home, away,
@@ -158,7 +160,7 @@ export function predict(league: League, home: string, away: string, adj: Adjustm
     drawNoBet: { home: p1 / (p1 + p2), away: p2 / (p1 + p2) },
     topScores: scores.slice(0, 5),
     mostLikely: scores[0].score,
-    confidence, confidenceLabel,
+    confidence, confidenceLabel, enoughData: sample >= RISK_CONFIG.minSample,
     picks: sorted,
     safest, balanced, bold,
     homeProfile: profile(league, home),

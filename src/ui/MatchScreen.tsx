@@ -1,27 +1,30 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { predict, valueEdge } from '../engine/predict';
-import { Adjustments, League } from '../engine/types';
+import { Adjustments, Fixture, League } from '../engine/types';
+import { selectionScore, why, wrong } from '../engine/picks';
+import { Logo, whenOf } from './Cards';
 import { Accordion, Card, KV, Label, PickCard, ProbBar, T, TeamBlock, tierRisk } from './parts';
 import { pct, riskColor, riskLabel, useTheme } from './theme';
 
-export default function MatchScreen({ league, home, away, date, onBack }: { league: League; home: string; away: string; date: string; onBack: () => void }) {
+export default function MatchScreen({ league, fixture, onBack }: { league: League; fixture: Fixture; onBack: () => void }) {
+  const { home, away, date } = fixture;
   const t = useTheme();
   const [adj, setAdj] = useState<Adjustments>({});
   const [odds, setOdds] = useState({ h: '', d: '', a: '' });
   const p = useMemo(() => predict(league, home, away, adj), [league, home, away, adj]);
   const toggle = (k: keyof Adjustments) => setAdj((a) => ({ ...a, [k]: !a[k] }));
+  const best = useMemo(() => p.picks.filter((x) => x.market !== 'Correct score').sort((a, b) => selectionScore(b, p.confidence) - selectionScore(a, p.confidence))[0] ?? null, [p]);
   const edge = (v: string, prob: number) => { const o = parseFloat(v); return o > 1 ? valueEdge(prob, o) : null; };
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
       <Pressable onPress={onBack} hitSlop={12}><Text style={{ color: t.accent, fontSize: 16, fontWeight: '700', marginBottom: 12 }}>‹ Back</Text></Pressable>
-      <Text style={[T.title, { color: t.text, fontSize: 24 }]}>{home}</Text>
-      <Text style={{ color: t.dim, fontSize: 15, marginVertical: 2 }}>vs</Text>
-      <Text style={[T.title, { color: t.text, fontSize: 24 }]}>{away}</Text>
-      <Text style={{ color: t.dim, marginTop: 6, marginBottom: 16 }}>
-        {new Date(date).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}  ·  Data confidence {p.confidenceLabel}
-      </Text>
+      {!!fixture.league && <Text style={{ color: t.dim, marginBottom: 8 }}>{[fixture.league, fixture.country].filter(Boolean).join(' · ')}</Text>}
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}><Logo uri={fixture.homeLogo} size={34} /><Text style={[T.title, { color: t.text, fontSize: 24, marginLeft: 10, flex: 1 }]}>{home}</Text></View>
+      <Text style={{ color: t.dim, fontSize: 15, marginVertical: 4 }}>vs</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}><Logo uri={fixture.awayLogo} size={34} /><Text style={[T.title, { color: t.text, fontSize: 24, marginLeft: 10, flex: 1 }]}>{away}</Text></View>
+      <Text style={{ color: t.dim, marginTop: 8, marginBottom: 16 }}>{whenOf(date)}  ·  Model confidence {p.confidenceLabel}</Text>
 
       <Card>
         <Label>Who wins</Label>
@@ -36,9 +39,22 @@ export default function MatchScreen({ league, home, away, date, onBack }: { leag
         <KV k="Over 2.5 goals" v={pct(p.over['2.5'])} />
       </Card>
 
+      {!p.safest && !p.balanced && !p.bold && <Card><Text style={{ color: t.dim }}>No sufficiently supported predictions available.</Text></Card>}
       <PickCard title="Safest" pick={p.safest} />
       <PickCard title="Balanced" pick={p.balanced} />
       <PickCard title="Bold" pick={p.bold} />
+
+      {best && (
+        <>
+          <Accordion title="Why this prediction?" open>
+            <Text style={{ color: t.text, fontWeight: '700', marginBottom: 6 }}>{best.selection} · {best.market}</Text>
+            {why(best, p).map((x, i) => <Text key={i} style={{ color: t.dim, marginBottom: 6 }}>{x}</Text>)}
+          </Accordion>
+          <Accordion title="What could make this wrong?">
+            {wrong(best, p).map((x, i) => <Text key={i} style={{ color: t.dim, marginBottom: 6 }}>• {x}</Text>)}
+          </Accordion>
+        </>
+      )}
 
       <Accordion title="More goal markets">
         {['0.5', '1.5', '2.5', '3.5', '4.5'].map((l) => <KV key={l} k={`Over ${l}  ·  Under ${l}`} v={`${pct(p.over[l])}  /  ${pct(1 - p.over[l])}`} />)}
