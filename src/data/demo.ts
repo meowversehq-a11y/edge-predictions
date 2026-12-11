@@ -22,11 +22,11 @@ export function demoData(now = new Date()): { matches: Match[]; fixtures: Fixtur
     matches.push({ id: `d${i}`, date, home: h, away: a, hg: pois(1.45 * att[h] * def[a]), ag: pois(1.15 * att[a] * def[h]) });
   });
   pairs.slice(220, 232).forEach(([h, a], i) => {
-    fixtures.push({ id: `f${i}`, date: new Date(now.getTime() + (1 + Math.floor(i / 4)) * DAY).toISOString(), home: h, away: a });
+    fixtures.push({ id: `f${i}`, date: new Date(now.getTime() + (0.4 + i * 0.5) * DAY).toISOString(), home: h, away: a, leagueKey: 'DEMO', league: 'Demo League', country: 'Simulated' });
   });
   const live: LiveMatch[] = [
-    { id: 'L1', date: new Date(now.getTime() - 63 * 60000).toISOString(), home: pairs[232][0], away: pairs[232][1], hg: 1, ag: 0, minute: 63, status: 'IN_PLAY' },
-    { id: 'L2', date: new Date(now.getTime() - 24 * 60000).toISOString(), home: pairs[233][0], away: pairs[233][1], hg: 0, ag: 0, minute: 24, status: 'IN_PLAY' },
+    { id: 'L1', date: new Date(now.getTime() - 63 * 60000).toISOString(), home: pairs[232][0], away: pairs[232][1], hg: 1, ag: 0, minute: 63, status: 'IN_PLAY', leagueKey: 'DEMO', league: 'Demo League' },
+    { id: 'L2', date: new Date(now.getTime() - 24 * 60000).toISOString(), home: pairs[233][0], away: pairs[233][1], hg: 0, ag: 0, minute: 24, status: 'IN_PLAY', leagueKey: 'DEMO', league: 'Demo League' },
   ];
   return { matches, fixtures, live };
 }
