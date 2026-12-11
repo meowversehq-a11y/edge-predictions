@@ -1,4 +1,4 @@
-import { apiError, parseFixtures, leagueKey } from '../src/data/afParse';
+import { apiError, parseFinished, parseFixtures, leagueKey } from '../src/data/afParse';
 import { fitLeague } from '../src/engine/model';
 import { predict } from '../src/engine/predict';
 import { rowsForRisk, topRows, why, wrong } from '../src/engine/picks';
@@ -21,6 +21,9 @@ ok(r.live.length === 2 && r.live[0].minute === 67 && r.live[1].status === 'PAUSE
 ok(apiError({ errors: [] }) === null && apiError({ errors: {} }) === null, 'empty errors ignored');
 ok(apiError({ errors: { plan: 'Free plans do not have access to this season' } })?.kind === 'plan', 'plan error recognised');
 ok(apiError({ errors: { requests: 'limit reached' } })?.kind === 'daily' && apiError({ errors: { rateLimit: 'x' } })?.kind === 'rate', 'daily / rate errors recognised');
+
+const pr = parseFinished({ response: [mk(2, 'FT', 2, 1), mk(7, 'AET', 1, 1), mk(1, 'NS', null, null), mk(6, 'FT', null, null)] });
+ok(pr.length === 2 && pr[0][0] === 39 && pr[0][1] === '2026-12-11' && pr[0][4] === 2, 'past-day rows: finished only, compact tuple');
 
 // 2. Risk rules
 ok(classify('Correct score', 0.9, 100) === 'HIGH', 'correct score is always high risk');

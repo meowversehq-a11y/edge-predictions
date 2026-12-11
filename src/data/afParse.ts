@@ -36,3 +36,16 @@ export function parseFixtures(json: any): { fixtures: Fixture[]; matches: Match[
   }
   return { fixtures, matches, live };
 }
+
+/** Compact finished-match row: [leagueId, 'YYYY-MM-DD', home, away, homeGoals, awayGoals]. Small enough to cache 60 days of the whole world. */
+export type PastRow = [number, string, string, string, number, number];
+export function parseFinished(json: any): PastRow[] {
+  const out: PastRow[] = [];
+  for (const r of json?.response ?? []) {
+    const st = r?.fixture?.status?.short;
+    if (!FINISHED.includes(st) || r?.goals?.home == null || r?.goals?.away == null || r?.league?.id == null) continue;
+    const h = r?.teams?.home?.name, a = r?.teams?.away?.name;
+    if (h && a) out.push([r.league.id, String(r.fixture.date).slice(0, 10), h, a, r.goals.home, r.goals.away]);
+  }
+  return out;
+}

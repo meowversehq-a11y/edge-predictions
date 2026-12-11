@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Fixture, LiveMatch, Match } from '../engine/types';
-import { apiError, parseFixtures } from './afParse';
+import { apiError, parseFinished, parseFixtures, PastRow } from './afParse';
 
 const BASE = 'https://v3.football.api-sports.io';
 const MIN = 60000;
@@ -46,7 +46,17 @@ async function cached<T>(ck: string, ttl: number, force: boolean, fetcher: () =>
 const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 
 /** All not-started fixtures worldwide on one local date (1 request, cached 30 min). */
+async function pruneDays() {
+  try {
+    const keys = (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith('af:v1:day:'));
+    const cutoff = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+    const old = keys.filter((k) => k.slice('af:v1:day:'.length) < cutoff);
+    await Promise.all(old.map((k) => AsyncStorage.removeItem(k)));
+  } catch {}
+}
+
 export async function loadDay(key: string, date: string, force = false): Promise<Fixture[]> {
+  pruneDays();
   const r = await cached(`af:v1:day:${date}`, 30 * MIN, force, async () => parseFixtures(await call(key, '/fixtures', { date, timezone: tz() })).fixtures);
   return r.data;
 }
@@ -75,4 +85,19 @@ export async function loadHistory(key: string, leagueId: number, season: number,
 /** Everything in play right now (1 request, not cached). */
 export async function loadLiveAF(key: string): Promise<LiveMatch[]> {
   return parseFixtures(await call(key, '/fixtures', { live: 'all', timezone: tz() })).live;
+}
+
+/** Finished matches on one past date, worldwide (1 request). Old dates never change, so they are cached for a year. */
+export async function loadPastDay(key: string, date: string): Promise<PastRow[]> {
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const ttl = date < yesterday ? 365 * 24 * 60 * MIN : 30 * MIN;
+  return (await cached(`af:v1:past:${date}`, ttl, false, async () => parseFinished(await call(key, '/fixtures', { date, timezone: tz() })))).data;
+}
+
+export async function peekPastDay(date: string): Promise<PastRow[] | null> {
+  const raw = await AsyncStorage.getItem(`af:v1:past:${date}`);
+  if (!raw) return null;
+  const hit = JSON.parse(raw);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  return date < yesterday || Date.now() - hit.at < 30 * MIN ? hit.data : null;
 }

@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StatusBar, Text, TextInput, View } from 'react-native';
 import { COMPETITIONS } from './src/data/competitions';
 import { loadCompetition, loadLive } from './src/data/api';
-import { loadHistory, loadDay, loadLiveAF, peekHistory, getUsage } from './src/data/af';
-import { addDays, ymd } from './src/data/afParse';
+import { loadHistory, loadDay, loadLiveAF, loadPastDay, peekHistory, peekPastDay, getUsage } from './src/data/af';
+import { addDays, PastRow, ymd } from './src/data/afParse';
 import { demoData } from './src/data/demo';
 import { loadSettings, saveSettings, Settings } from './src/data/storage';
 import { fitLeague } from './src/engine/model';
@@ -51,7 +51,7 @@ export default function App() {
   const [dayFix, setDayFix] = useState<Record<string, Fixture[]>>({});
   const [afModels, setAfModels] = useState<Record<string, League>>({});
   const [failed, setFailed] = useState<Record<string, string>>({});
-  const [prog, setProg] = useState<{ done: number; total: number } | null>(null);
+  const [prog, setProg] = useState<{ done: number; total: number; days?: boolean } | null>(null);
   // screens
   const [dayIdx, setDayIdx] = useState(0);
   const [query, setQuery] = useState('');
@@ -71,6 +71,9 @@ export default function App() {
   const failedRef = useRef(failed); failedRef.current = failed;
   const allowance = useRef(0);
   const lastNet = useRef(0);
+  const pastRef = useRef<Record<string, PastRow[]>>({});
+  const limitedRef = useRef(false);
+  limitedRef.current = limitedRef.current || !!settings.afLimited;
   const runId = useRef(0);
 
   // ---------- load: football-data.org / demo ----------
@@ -115,8 +118,53 @@ export default function App() {
   const activeFixtures = useMemo(() => activeDays.flatMap((i) => fixturesOn(i)), [daysKey, fixturesOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------- analyse leagues (API-Football): cached ones are free, new ones are capped by the request budget ----------
+  // Free-plan route: the plan blocks league/season history, so build results history from daily results (1 request per past day, all leagues at once).
+  const HISTORY_DAYS = 60;
+  const backfill = useCallback(async (fixtures: Fixture[], my: number) => {
+    const rebuild = () => {
+      const byLeague = new Map<number, Match[]>();
+      Object.entries(pastRef.current).forEach(([ds, rows]) => rows.forEach((r, i) => {
+        const a = byLeague.get(r[0]) ?? []; a.push({ id: `${ds}-${i}`, date: `${r[1]}T12:00:00Z`, home: r[2], away: r[3], hg: r[4], ag: r[5] }); byLeague.set(r[0], a);
+      }));
+      const next: Record<string, League> = {};
+      fixtures.forEach((f) => { if (!f.leagueKey || next[f.leagueKey]) return; const ms = byLeague.get(Number(f.leagueKey.split('-')[0])); if (ms && ms.length >= 10) next[f.leagueKey] = fitLeague(ms); });
+      setAfModels((m) => ({ ...m, ...next }));
+    };
+    let have = 0, fetched = 0;
+    setProg({ done: 0, total: HISTORY_DAYS, days: true });
+    for (let i = 1; i <= HISTORY_DAYS; i++) {
+      if (my !== runId.current) return;
+      const ds = ymd(addDays(new Date(), -i));
+      let rows: PastRow[] | null = pastRef.current[ds] ?? (await peekPastDay(ds));
+      if (!rows) {
+        if (allowance.current <= 0) continue;
+        allowance.current--;
+        let tries = 0;
+        for (;;) {
+          const wait = 6500 - (Date.now() - lastNet.current);
+          if (wait > 0) await sleep(wait);
+          lastNet.current = Date.now();
+          try { rows = await loadPastDay(settings.afKey, ds); break; }
+          catch (e: any) {
+            if (e?.kind === 'rate' && tries++ < 2) { await sleep(20000); continue; }
+            if (e?.kind === 'daily' || e?.kind === 'plan') { setErr(e.kind === 'plan' ? `${e.message} Your free plan cannot read past results either, so worldwide analysis needs a paid plan. Clear the key in Settings to use football-data.org for the big leagues instead.` : e.message); rebuild(); setProg(null); return; }
+            break;
+          }
+        }
+        if (!rows) continue;
+        if (my !== runId.current) return;
+        if (++fetched % 6 === 0) rebuild();
+      }
+      pastRef.current[ds] = rows; have++;
+      setProg({ done: have, total: HISTORY_DAYS, days: true });
+    }
+    rebuild();
+    if (my === runId.current) setProg(null);
+  }, [settings.afKey]);
+
   const analyse = useCallback(async (fixtures: Fixture[]) => {
     const my = ++runId.current;
+    if (limitedRef.current) { await backfill(fixtures, my); return; }
     const counts = new Map<string, number>();
     fixtures.forEach((f) => { if (f.leagueKey && !modelsRef.current[f.leagueKey] && !failedRef.current[f.leagueKey]) counts.set(f.leagueKey, (counts.get(f.leagueKey) ?? 0) + 1); });
     const rank = (k: string) => { const i = FIRST.indexOf(Number(k.split('-')[0])); return i < 0 ? 999 : i; };
@@ -145,13 +193,16 @@ export default function App() {
         setAfModels((m) => ({ ...m, [lk]: fitLeague(matches!) }));
       } catch (e: any) {
         if (e?.kind === 'daily') { setErr(e.message); break; }
+        if (e?.kind === 'plan') { // stop at once: every further league would fail and waste a request
+          setErr(''); limitedRef.current = true; update({ afLimited: true }); setProg(null);
+          await backfill(fixtures, my); return;
+        }
         setFailed((f) => ({ ...f, [lk]: e?.message ?? 'Unavailable' }));
-        if (e?.kind === 'plan') setErr(e.message);
       }
       done++; setProg({ done, total: list.length });
     }
     if (my === runId.current) setProg(null);
-  }, [settings.afKey]);
+  }, [settings.afKey, backfill]);
 
   useEffect(() => { allowance.current = settings.budget; }, [daysKey, settings.afKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // re-run only when the set of leagues on screen changes, not every time one finishes
@@ -195,7 +246,7 @@ export default function App() {
     return () => clearInterval(id);
   }, [tab, ready, mode, fetchLive]);
 
-  const update = (patch: Partial<Settings>) => { const n = { ...settings, ...patch }; setSettings(n); saveSettings(n); };
+  const update = (patch: Partial<Settings>) => { if ('afKey' in patch) limitedRef.current = false; const n = { ...settings, ...patch, ...('afKey' in patch ? { afLimited: false } : {}) }; setSettings(n); saveSettings(n); };
   const go = (k: Tab) => { setSel(null); setTab(k); };
 
   if (!ready) return <View style={{ flex: 1, backgroundColor: t.bg, justifyContent: 'center' }}><ActivityIndicator color={t.accent} /></View>;
@@ -212,9 +263,9 @@ export default function App() {
 
   const Progress = prog || pendingCount > 0 ? (
     <Card style={{ backgroundColor: t.accentSoft, borderColor: t.accentSoft }}>
-      <Text style={{ color: t.text, fontWeight: '700' }}>{prog ? `Analysing leagues… ${prog.done} of ${prog.total}` : `${pendingCount} matches in leagues not analysed yet`}</Text>
+      <Text style={{ color: t.text, fontWeight: '700' }}>{prog ? (prog.days ? `Building results history… ${prog.done} of ${prog.total} days` : `Analysing leagues… ${prog.done} of ${prog.total}`) : `${pendingCount} matches without enough history yet`}</Text>
       <Text style={{ color: t.dim, marginTop: 2, fontSize: 13 }}>
-        {prog ? 'Each new league uses 1 of your daily requests and takes a few seconds.' : 'Each league uses 1 request. Cached leagues are free.'}
+        {prog ? (prog.days ? 'Free plan: each past day uses 1 request and is saved for good. The more days, the better the predictions.' : 'Each new league uses 1 of your daily requests and takes a few seconds.') : settings.afLimited ? 'Each past day of results uses 1 request.' : 'Each league uses 1 request. Cached leagues are free.'}
         {usage?.remaining != null ? `  Requests left today: ${usage.remaining}.` : ''}
       </Text>
       {!prog && pendingCount > 0 && <Pressable onPress={analyseMore} style={{ marginTop: 8 }}><Text style={{ color: t.accent, fontWeight: '800' }}>Analyse more leagues ›</Text></Pressable>}
